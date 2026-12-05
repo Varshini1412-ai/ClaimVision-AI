@@ -38,17 +38,29 @@ Solution Overview
 One photo becomes a complete claim assessment
 ______________________________________
 Use Uploads Vehicle Image             
+
 ↓                                     
+
 Image Processing (OpenCV+YOLOv8)
+
 ↓
+
 Damage Detection Module
+
 ↓
+
 Severity Classification
+
 ↓
+
 Cost Estimation Engine
+
 ↓
+
 Fraud Detection Module
+
 ↓
+
 Final Claim Report
 ________________________________________
 ---------------------------------------------------------------------------------------------------
