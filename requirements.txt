@@ -1,0 +1,14 @@
+fastapi==0.110.0
+uvicorn==0.29.0
+python-multipart==0.0.9
+pydantic==2.6.0
+opencv-python==4.9.0.80
+numpy==1.26.4
+Pillow==10.3.0
+imagehash==4.3.1
+pymongo==4.6.3
+python-dotenv==1.0.1
+openai==1.30.0
+google-genai==3.7.0
+requests==2.31.0
+ultralytics==8.4.228
