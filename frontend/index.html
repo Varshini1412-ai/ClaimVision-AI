@@ -1,91 +1,152 @@
-import hashlib
-import io
-import os
-import uuid
-
-import imagehash
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
-from PIL import Image, UnidentifiedImageError
-
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
-MAX_IMAGE_PIXELS = 40_000_000
-
-app = FastAPI(title="ClaimVision AI")
-
-# Set FRONTEND_ORIGINS to comma-separated URLs in deployment.
-# Example: http://localhost:3000,https://claimvision.example.com
-allowed_origins = [
-    origin.strip()
-    for origin in os.getenv(
-        "FRONTEND_ORIGINS",
-        "http://localhost:3000",
-    ).split(",")
-    if origin.strip()
-]
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=allowed_origins,
-    allow_methods=["GET", "POST"],
-    allow_headers=["*"],
-)
-
-
-@app.get("/")
-def home():
-    return {"message": "ClaimVision AI Backend is Running"}
-
-
-@app.post("/analyze")
-async def analyze_claim(file: UploadFile = File(...)):
-    content = await file.read(MAX_UPLOAD_BYTES + 1)
-
-    if not content:
-        raise HTTPException(status_code=400, detail="The uploaded file is empty.")
-
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"Image must be no larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.",
-        )
-
-    try:
-        with Image.open(io.BytesIO(content)) as uploaded_image:
-            width, height = uploaded_image.size
-
-            if width * height > MAX_IMAGE_PIXELS:
-                raise HTTPException(
-                    status_code=413,
-                    detail="Image dimensions are too large.",
-                )
-
-            uploaded_image.verify()
-
-        # Reopen after verify(), then normalize before hashing.
-        with Image.open(io.BytesIO(content)) as uploaded_image:
-            image = uploaded_image.convert("RGB")
-            phash = str(imagehash.phash(image))
-
-    except HTTPException:
-        raise
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
-        raise HTTPException(
-            status_code=400,
-            detail="Upload a valid, supported image file.",
-        )
-
-    file_hash = hashlib.sha256(content).hexdigest()
-
-    # Placeholder values until YOLO/model inference and claim storage are connected.
-    return {
-        "claim_id": f"CLM-{uuid.uuid4().hex[:12].upper()}",
-        "detected_damage": ["Front Bumper", "Left Headlight"],
-        "severity": "Moderate",
-        "estimated_cost": "₹20,000",
-        "fraud_risk": "Low",
-        "phash": phash,
-        "sha256": file_hash,
-        "recommended_action": "Approve for inspection",
-        "analysis_status": "mock",
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ClaimVision AI</title>
+  <style>
+    * { box-sizing: border-box }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+      color: #e8eef7; background: #081321;
+      font: 16px/1.5 system-ui, sans-serif;
     }
+    main { width: min(100%, 920px) }
+    header { margin-bottom: 24px }
+    header p, .muted { color: #9aabc0 }
+    h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.2rem); letter-spacing: -.04em }
+    .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 18px }
+    .card { padding: 24px; border: 1px solid #26364a; border-radius: 20px; background: #111f30 }
+    .drop {
+      display: grid; place-items: center; min-height: 210px; padding: 20px; text-align: center;
+      border: 1px dashed #53677e; border-radius: 14px; background: #0b1725; cursor: pointer;
+    }
+    .drop:hover { border-color: #4dd6c2 }
+    input { max-width: 100%; margin-top: 14px }
+    img { display: block; max-width: 100%; max-height: 260px; margin: 16px auto 0; border-radius: 12px }
+    button {
+      width: 100%; margin-top: 16px; padding: 13px; border: 0; border-radius: 12px;
+      background: #4dd6c2; color: #071321; font-weight: 700; cursor: pointer;
+    }
+    button:disabled { opacity: .6; cursor: wait }
+    .error { color: #ffaaa9 }
+    .result { display: none }
+    .row { padding: 12px 0; border-bottom: 1px solid #26364a }
+    .row strong { display: block; color: #9aabc0; font-size: .82rem; font-weight: 500 }
+    .row span { display: block; margin-top: 3px; overflow-wrap: anywhere }
+    .notice { margin-top: 16px; color: #e9c77c; font-size: .85rem }
+    @media (max-width: 700px) { .layout { grid-template-columns: 1fr } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p>CLAIMS INTELLIGENCE</p>
+      <h1>ClaimVision AI</h1>
+      <p>Upload a vehicle image to generate a claim assessment preview.</p>
+    </header>
+
+    <div class="layout">
+      <section class="card">
+        <h2>New assessment</h2>
+        <label class="drop" for="fileInput">
+          <span id="prompt">Choose a JPG, PNG, or WebP image (max 10 MB)</span>
+          <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp">
+          <img id="preview" alt="Selected image preview" hidden>
+        </label>
+        <p id="error" class="error" role="alert"></p>
+        <button id="submit">Generate assessment</button>
+        <p class="muted">Demo results are not an insurance decision.</p>
+      </section>
+
+      <section class="card">
+        <h2>Assessment report</h2>
+        <p id="empty" class="muted">Your report will appear here after analysis.</p>
+        <div id="result" class="result" aria-live="polite">
+          <div class="row"><strong>Claim ID</strong><span id="claimId"></span></div>
+          <div class="row"><strong>Detected damage</strong><span id="damage"></span></div>
+          <div class="row"><strong>Severity</strong><span id="severity"></span></div>
+          <div class="row"><strong>Estimated cost</strong><span id="cost"></span></div>
+          <div class="row"><strong>Fraud risk</strong><span id="fraud"></span></div>
+          <div class="row"><strong>Recommended action</strong><span id="action"></span></div>
+          <p class="notice">Demo assessment: these claim findings are currently hardcoded by the backend.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const API_URL = "http://localhost:8000/analyze";
+    const input = document.getElementById("fileInput");
+    const button = document.getElementById("submit");
+    const errorBox = document.getElementById("error");
+
+    input.addEventListener("change", () => {
+      errorBox.textContent = "";
+      const file = input.files[0];
+      if (!file) return;
+
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+        input.value = "";
+        errorBox.textContent = "Choose a JPG, PNG, or WebP image.";
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        input.value = "";
+        errorBox.textContent = "The image must be 10 MB or smaller.";
+        return;
+      }
+
+      document.getElementById("prompt").textContent = file.name;
+      const preview = document.getElementById("preview");
+      if (preview.dataset.url) URL.revokeObjectURL(preview.dataset.url);
+      preview.dataset.url = URL.createObjectURL(file);
+      preview.src = preview.dataset.url;
+      preview.hidden = false;
+    });
+
+    button.addEventListener("click", async () => {
+      errorBox.textContent = "";
+      const file = input.files[0];
+      if (!file) {
+        errorBox.textContent = "Choose an image first.";
+        return;
+      }
+
+      button.disabled = true;
+      button.textContent = "Analyzing…";
+
+      try {
+        const form = new FormData();
+        form.append("file", file);
+        const response = await fetch(API_URL, { method: "POST", body: form });
+        const data = await response.json();
+
+        if (!response.ok) throw new Error(data.detail || "Analysis failed.");
+
+        const set = (id, value) =>
+          document.getElementById(id).textContent = value ?? "—";
+
+        set("claimId", data.claim_id);
+        set("damage", Array.isArray(data.detected_damage)
+          ? data.detected_damage.join(", ")
+          : data.detected_damage);
+        set("severity", data.severity);
+        set("cost", data.estimated_cost);
+        set("fraud", data.fraud_risk);
+        set("action", data.recommended_action);
+
+        document.getElementById("empty").hidden = true;
+        document.getElementById("result").style.display = "block";
+      } catch (err) {
+        errorBox.textContent = err.message.includes("Failed to fetch")
+          ? "Can't reach the backend. Start FastAPI and check its CORS origins."
+          : err.message;
+      } finally {
+        button.disabled = false;
+        button.textContent = "Generate assessment";
+      }
+    });
+  </script>
+</body>
+</html>
