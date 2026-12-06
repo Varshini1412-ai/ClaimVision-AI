@@ -12,3 +12,4 @@ openai==1.30.0
 google-genai==3.7.0
 requests==2.31.0
 ultralytics==8.4.228
+scikit-learn
